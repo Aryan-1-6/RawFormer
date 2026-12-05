@@ -7,11 +7,20 @@ Run: python evaluate.py
 
 import math
 import cupy as np
+import tiktoken
 
 from config import TEST_TOKENS, TRAIN_TOKENS, VAL_TOKENS, TEST_PATH, TRAIN_PATH, CONTEXT, BATCH_SIZE, CHECKPOINT_DIR, CHECKPOINT_NAME
 from data.dataloader import load_ptb, flatten, create_windows
 from rawformer import Decoder 
 from checkpoint import load_model
+
+tokenizer = tiktoken.get_encoding("gpt2")
+
+def encode(text):
+    return tokenizer.encode(text, allowed_special="all")
+
+def decode(tokens):
+    return tokenizer.decode(tokens)
 
 def test_perplexity(model, X_test, Y_test, batch_size=64):
     """
@@ -59,14 +68,17 @@ def test_perplexity(model, X_test, Y_test, batch_size=64):
 def evaluate():
     # ---- Load vocab from train data ----
     train_data   = load_ptb(TRAIN_PATH)
-    vocab_stream = flatten(train_data)[:TRAIN_TOKENS + VAL_TOKENS + TEST_TOKENS]
+    # train_stream = encode(train_data)
 
     # test_data   = load_ptb(TEST_PATH)
-    test_stream = vocab_stream[TRAIN_TOKENS + VAL_TOKENS:TRAIN_TOKENS + VAL_TOKENS + TEST_TOKENS]
-
+    test_stream = encode(train_data)[64000:82000]
+    # test_stream = encode(test_data)[:18000]
+    print(len(test_stream))
+    
     # ---- Rebuild model shell and load weights ----
     model = Decoder(
-        corpus     = [vocab_stream],
+        corpus     = [],
+        n_vocab    = tokenizer.n_vocab,
         n_heads    = 4,
         num_layers = 4,
         embd_dim   = 512,
@@ -76,8 +88,7 @@ def evaluate():
     model = load_model(f"{CHECKPOINT_DIR}/{CHECKPOINT_NAME}", model)
 
     # ---- Build test windows (handle OOV with <unk> if present) ----
-    unk_id   = model.vocab.get('<unk>', 0)
-    test_ids = np.array([model.vocab.get(w, unk_id) for w in test_stream])
+    test_ids = np.array([w for w in test_stream])
     X_test, Y_test = create_windows(test_ids, CONTEXT)
 
     test_perplexity(model, X_test, Y_test, batch_size=64)

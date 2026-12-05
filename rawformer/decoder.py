@@ -20,23 +20,28 @@ class Decoder:
         → Softmax
     """
 
-    def __init__(self, corpus, n_heads, num_layers, embd_dim, context, tokenise=False, DEBUG=None):
+    def __init__(self, n_vocab, corpus, n_heads, num_layers, embd_dim, context, custom_vocab=False, tokenise=False, DEBUG=None):
         if tokenise:
             self.tokenized_corpus = [word_tokenize(s.lower()) for s in corpus]
         else:
+            # Custom Vocab Disabled: Currently using tiktoken
             self.tokenized_corpus = corpus
             
         self.embd_dim  = embd_dim
         self.context   = context
         self.n_heads   = n_heads
-
-        self.vocab_creation()
+        
+        if custom_vocab:
+            self.vocab_creation()
+        else:
+            self.vocab_size = n_vocab
 
         # Embeddings (random init, scaled small)
         self.embeddings = (
-            np.random.randn(self.vocab_size, self.embd_dim).astype(DTYPE) * 0.02
-        )
-        # Positional Encoding (vectorized sinusoidal -> may experiment with RoPE later)
+            np.random.randn(self.vocab_size, self.embd_dim) * 0.02
+        ).astype(DTYPE, copy=False)
+
+        # Positional Encoding (vectorized sinusoidal -> experiment with RoPE later)
         self.position_encodings = self.create_positional_encoding(context)
 
         # Transformer Blocks
@@ -46,8 +51,8 @@ class Decoder:
         self.final_norm = LayerNorm(embd_dim)
 
         # LM Head (weight-tied to embeddings)
-        self.lm_head  = Layer_Dense(embd_dim, self.vocab_size)
-        self.lm_head.weights = self.embeddings.T   # weight tying
+        # self.lm_head = Layer_Dense(embd_dim, self.vocab_size)
+        # self.lm_head.weights = self.embeddings.T   # weight tying
 
         # Output Softmax
         self.final_act = Activation_Softmax()
@@ -61,10 +66,12 @@ class Decoder:
             
 
     # ------------------------------------------------------------------
-    # Vocabulary
+    # Custom Vocabulary
     # ------------------------------------------------------------------
 
     def vocab_creation(self):
+        # Simple word level vocab generator function
+        # For custom vocab modify the below logic
         self.vocab = {}
         indx = 0
         for sentence in self.tokenized_corpus:
@@ -94,7 +101,7 @@ class Decoder:
         for i, word in enumerate(words):
             embeddings_matrix[i] = model.wv[word]
 
-        self.embeddings = (embeddings_matrix * sqrt(self.embd_dim)).astype(DTYPE)
+        self.embeddings = (embeddings_matrix * sqrt(self.embd_dim)).astype(DTYPE, copy=False)
 
     # ------------------------------------------------------------------
     # Positional Encoding (vectorized sinusoidal)
@@ -144,8 +151,14 @@ class Decoder:
             x = block.forward(x)
 
         self.final_norm.forward(x)
-        self.lm_head.forward(self.final_norm.output)
-        self.final_act.forward(self.lm_head.output)
+        B, T, D = x.shape
+        self.head_x = self.final_norm.output.reshape(B * T, D)
+        logits = (self.head_x @ self.embeddings.T).reshape(B, T, self.vocab_size)
+
+        # self.lm_head.forward(self.final_norm.output.astype(DTYPE, copy=False))
+        # self.final_act.forward(self.lm_head.astype(DTYPE, copy=False))
+        
+        self.final_act.forward(logits)
 
         if self.debug : 
             np.cuda.Stream.null.synchronize()
@@ -162,12 +175,18 @@ class Decoder:
             np.cuda.Stream.null.synchronize()
             self.start = perf_counter()
 
-        self.lm_head.backward(dvalues)
+        B, T, V = dvalues.shape
+        dl2d = dvalues.reshape(B * T, V)
+        dx = (dl2d @ self.embeddings).reshape(B, T, self.embd_dim)
+        self.final_norm.backward(dx)
+        
+        # self.lm_head.backward(dvalues.astype(DTYPE, copy=False))
 
-        # Accumulate gradient into embedding matrix (weight tying)
-        self.dembeddings += self.lm_head.dweights.T
+        # # Accumulate gradient into embedding matrix (weight tying)
+        # self.dembeddings += self.lm_head.dweights.T
 
-        self.final_norm.backward(self.lm_head.dinputs)
+        # self.final_norm.backward(self.lm_head.dinputs)
+
         dvalues = self.final_norm.dinputs
 
         for block in reversed(self.blocks):

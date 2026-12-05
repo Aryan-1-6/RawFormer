@@ -33,7 +33,7 @@ class Layer_Dense:
         dvalues_2d = dvalues.reshape(-1, dvalues.shape[-1])
 
         self.dweights = inputs_2d.T @ dvalues_2d
-        self.dbiases  = np.sum(dvalues_2d, axis=0, keepdims=True)
+        # self.dbiases  = np.sum(dvalues_2d, axis=0, keepdims=True)
 
         dinputs_2d  = dvalues_2d @ self.weights.T
         self.dinputs = dinputs_2d.reshape(original_shape[:-1] + (self.weights.shape[0],))

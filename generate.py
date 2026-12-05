@@ -8,11 +8,19 @@ Run: python generate.py --prompt "the stock market" --max_len 30
 import argparse
 import cupy as np
 from nltk.tokenize import word_tokenize
-
+import tiktoken
 from config     import CONTEXT, CHECKPOINT_DIR, CHECKPOINT_NAME, TRAIN_PATH, TRAIN_TOKENS
 from rawformer  import Decoder
 from checkpoint import load_model
 from data.dataloader import load_ptb, flatten
+
+tokenizer = tiktoken.get_encoding("gpt2")
+
+def encode(text):
+    return tokenizer.encode(text, allowed_special="all")
+
+def decode(tokens):
+    return tokenizer.decode(tokens)
 
 
 def generate(model, prompt, max_len=30, context=CONTEXT):
@@ -28,29 +36,28 @@ def generate(model, prompt, max_len=30, context=CONTEXT):
     Returns:
         generated string
     """
-    tokens = prompt.strip().split()
-    unk_id = model.vocab.get('<unk>', 0)
+    tokens = encode(prompt)
+    # unk_id = model.vocab.get('<unk>', 0)
     output = []
     for _ in range(max_len):
         # Use only the last `context` tokens to stay within window
         window = tokens[-context:]
 
         input_ids = np.array(
-            [[model.vocab.get(t, unk_id) for t in window]]
+            window
         )  # (1, T)
-        print(input_ids)
 
-        logits = model.forward(input_ids)   # (1, T, vocab_size)
+        logits = model.forward([input_ids])   # (1, T, vocab_size)
 
         # Greedy: pick highest-probability token at the last position
         next_token_id = int(np.argmax(logits[0, -1, :]))
 
         # ID → word
-        id_to_word = {v: k for k, v in model.vocab.items()}
-        next_word  = id_to_word.get(next_token_id, '<unk>')
+        # id_to_word = {v: k for k, v in model.vocab.items()}
+        next_word  = decode([next_token_id])
 
         output.append(next_word)
-        tokens.append(next_word)
+        tokens.append(next_token_id)
 
     # Strip the leading 'sos' and return
     return ' '.join(output)
@@ -58,7 +65,7 @@ def generate(model, prompt, max_len=30, context=CONTEXT):
 
 def main():
     parser = argparse.ArgumentParser(description='RawFormer text generation')
-    parser.add_argument('--prompt',   type=str, default='the company said',
+    parser.add_argument('--prompt',   type=str, default='japanese',
                         help='Seed text to continue')
     parser.add_argument('--max_len',  type=int, default=30,
                         help='Max new tokens to generate')
@@ -70,7 +77,8 @@ def main():
     # Rebuild model shell
     train_stream = flatten(load_ptb(TRAIN_PATH))[:TRAIN_TOKENS]
     model = Decoder(
-        corpus     = [train_stream],
+        corpus     = [],
+        n_vocab    = tokenizer.n_vocab,
         n_heads    = 4,
         num_layers = 4,
         embd_dim   = 512,
