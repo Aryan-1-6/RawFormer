@@ -25,8 +25,7 @@ def _to_cupy(arr):
 
 def _save_dense(layer):
     return {
-        'weights': _to_numpy(layer.weights),
-        'biases':  _to_numpy(layer.biases),
+        'weights': _to_numpy(layer.weights)
     }
 
 
@@ -51,7 +50,7 @@ def _save_block(block):
 
 def _load_dense(layer, data):
     layer.weights = _to_cupy(data['weights'])
-    layer.biases  = _to_cupy(data['biases'])
+    # layer.biases  = _to_cupy(data['biases'])
 
 
 def _load_layernorm(layer, data):
@@ -89,11 +88,11 @@ def save_model(decoder, filepath='checkpoints/rawformer.pkl'):
             'num_layers': len(decoder.blocks),
             'n_heads':    decoder.n_heads,
         },
-        'vocab':      decoder.vocab,
+        # 'vocab':      decoder.vocab,
         'embeddings': _to_numpy(decoder.embeddings),
         'blocks':     [_save_block(b) for b in decoder.blocks],
         'final_norm': _save_layernorm(decoder.final_norm),
-        'lm_head':    _save_dense(decoder.lm_head),
+        # 'lm_head':    _save_dense(decoder.lm_head),
     }
 
     with open(filepath, 'wb') as f:
@@ -121,7 +120,7 @@ def load_model(filepath, decoder):
     with open(filepath, 'rb') as f:
         model_data = pickle.load(f)
 
-    decoder.vocab      = model_data['vocab']
+    # decoder.vocab      = model_data['vocab']
     decoder.vocab_size = model_data['config']['vocab_size']
     decoder.embeddings = _to_cupy(model_data['embeddings'])
 
@@ -129,10 +128,10 @@ def load_model(filepath, decoder):
         _load_block(block, block_data)
 
     _load_layernorm(decoder.final_norm, model_data['final_norm'])
-    _load_dense(decoder.lm_head, model_data['lm_head'])
+    # _load_dense(decoder.lm_head, model_data['lm_head'])
 
     # Re-apply weight tying after loading
-    decoder.lm_head.weights = decoder.embeddings.T
+    # decoder.lm_head.weights = decoder.embeddings.T
 
     print(f"Checkpoint loaded ← '{filepath}'")
     return decoder

@@ -23,7 +23,7 @@ class FeedForward:
 
         self.fc1.forward(x)
         self.act.forward(self.fc1.output)
-        self.fc2.forward(self.act.output)\
+        self.fc2.forward(self.act.output)
 
         if self.debug : 
             np.cuda.Stream.null.synchronize()

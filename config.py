@@ -22,7 +22,7 @@ N_HEADS    = 4       # number of attention heads
 CONTEXT    = 128     # sequence length / context window
 
 # ---- Training ----
-EPOCHS       = 10
+EPOCHS       = 9
 BATCH_SIZE   = 64
 LEARNING_RATE = 0.0003
 WARMUP_STEPS  = 200    # linear LR warmup steps

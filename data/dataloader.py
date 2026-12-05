@@ -1,9 +1,18 @@
 import cupy as np
 
 
-def load_ptb(path, delim=' '):
+def load_ptb(path):
     """
-    Load a PTB-format text file.
+    Load a PTB-format text file wihtout tokenisation
+    """
+    with open(path, 'r', encoding='utf-8') as f:
+        data_string = f.read()
+
+    return data_string
+
+def load_ptb_with_tokenize(path, delim=' '):
+    """
+    Load a PTB-format text file and tokenize sentence wise
     """
     with open(path, 'r', encoding='utf-8') as f:
         data = f.readlines()

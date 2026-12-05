@@ -191,7 +191,7 @@ def train():
             print(f"Epoch {epoch:>3} | train loss: {train_loss:.4f}")
 
     print("\nTraining complete.")
-    save_model(model, f"{CHECKPOINT_DIR}/{CHECKPOINT_NAME}")
+    save_model(model, f"{SAVE_CHECKPOINT_DIR}/{SAVE_CHECKPOINT_NAME}")
     return model
 
 
