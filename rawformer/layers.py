@@ -1,7 +1,6 @@
 import cupy as np
 from config import DTYPE
 from time import perf_counter
-import ml_dtypes
 
 def gpu_time():
     np.cuda.Stream.null.synchronize()
@@ -17,15 +16,14 @@ class Layer_Dense:
     def __init__(self, n_inputs, n_neurons, seedval=0):
         np.random.seed(seedval)
         self.weights = (
-            np.random.randn(n_inputs, n_neurons).astype(ml_dtypes.bfloat16)
+            np.random.randn(n_inputs, n_neurons).astype(DTYPE, copy=False)
             * np.sqrt(1.0 / n_inputs)
-        ).astype(ml_dtypes.bfloat16)
-        self.biases = np.zeros((1, n_neurons), dtype=ml_dtypes.bfloat16)
+        ).astype(DTYPE, copy=False)
+        # self.biases = np.zeros((1, n_neurons), dtype=DTYPE)
 
     def forward(self, inputs):
-        hi = gpu_time()
         self.inputs = inputs
-        self.output = np.dot(inputs, self.weights) + self.biases
+        self.output = np.dot(inputs, self.weights) #+ self.biases
 
     def backward(self, dvalues):
         original_shape = self.inputs.shape
@@ -46,10 +44,9 @@ class LayerNorm:
 
     def forward(self, x):
         self.x    = x
-        self.mean = np.mean(x, axis=-1, keepdims=True)
-        self.var  = np.var(x,  axis=-1, keepdims=True)
-
-        self.x_hat = (x - self.mean) / np.sqrt(self.var + self.eps)
+        xc = x - np.mean(x, axis=-1, keepdims=True)
+        self.inv_std = 1.0 / np.sqrt(np.mean(xc * xc, axis=-1, keepdims=True) + self.eps)
+        self.x_hat = xc * self.inv_std
         self.output = self.gamma * self.x_hat + self.beta
         return self.output
 
@@ -61,11 +58,15 @@ class LayerNorm:
         self.dbeta  = np.sum(dvalues,               axis=(0, 1), keepdims=True)
 
         dx_hat          = dvalues * self.gamma
-        inv_std         = 1.0 / np.sqrt(self.var + self.eps)
+        # inv_std         = 1.0 / np.sqrt(self.var + self.eps)
         sum_dxhat       = np.sum(dx_hat,            axis=-1, keepdims=True)
         sum_dxhat_xhat  = np.sum(dx_hat * self.x_hat, axis=-1, keepdims=True)
 
-        self.dinputs = (1.0 / N) * inv_std * (
+        self.dinputs = (1.0 / N) * self.inv_std * (
             N * dx_hat - sum_dxhat - self.x_hat * sum_dxhat_xhat
         )
+
+        # Ensure dinputs is float32 to avoid dtype escalation issues in subsequent layers
+        if self.dinputs.dtype != np.float32:
+            self.dinputs = self.dinputs.astype(np.float32, copy=False)
         return self.dinputs

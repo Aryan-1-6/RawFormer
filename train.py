@@ -2,37 +2,53 @@
 RawFormer — Training Script
 Run: python train.py
 """
+import os
+os.environ["CUPY_TF32"] = "1"
 
 import math
 import cupy as np
 from time import perf_counter
-
 from config import (
     TRAIN_PATH, TEST_PATH, VALID_PATH,
     TRAIN_TOKENS, VAL_TOKENS, TEST_TOKENS,
     EMBD_DIM, NUM_LAYERS, N_HEADS, CONTEXT,
     EPOCHS, BATCH_SIZE, LEARNING_RATE, WARMUP_STEPS,
-    VAL_EVERY, PATIENCE, CHECKPOINT_FLAG, CHECKPOINT_DIR, CHECKPOINT_NAME, 
+    VAL_EVERY, PATIENCE,
+    CHECKPOINT_FLAG, SAVE_CHECKPOINT_DIR, SAVE_CHECKPOINT_NAME, CHECKPOINT_DIR, CHECKPOINT_NAME,
     DEBUG, DEBUG_OPTIONS
 )
+import tiktoken
 from data.dataloader   import load_ptb, flatten, create_windows
 from rawformer import Decoder, Loss_CrossCategoricalEntropy, OptimizerAdam  
-
 from checkpoint import save_model,load_model
 
+tokenizer = tiktoken.get_encoding("gpt2")
+
+def encode(text):
+    return tokenizer.encode(text, allowed_special="all")
+
+def decode(tokens):
+    return tokenizer.decode(tokens)
+
 def train():
+
+    np.random.seed(0)
+
     # ------------------------------------------------------------------ #
     # 1. Data
     # ------------------------------------------------------------------ #
     print("Loading data...")
     train_data = load_ptb(TRAIN_PATH)
-    valid_data = load_ptb(VALID_PATH)
+    # valid_data = load_ptb(VALID_PATH)
 
-    train_stream_og = flatten(train_data)
+    # train_stream_og = flatten(train_data)
 
-    train_stream = train_stream_og[:TRAIN_TOKENS]
-    vocab_stream = train_stream_og[:TRAIN_TOKENS + VAL_TOKENS + TEST_TOKENS]
-    val_stream   = train_stream_og[TRAIN_TOKENS : TRAIN_TOKENS + VAL_TOKENS]
+    train_ids = encode(train_data)[:TRAIN_TOKENS]
+
+    # Disabling custom vocab : Using Tiktoken
+    # vocab_stream = encode(train_data)[:TRAIN_TOKENS + VAL_TOKENS + TEST_TOKENS]   
+    
+    val_ids   = encode(train_data)[TRAIN_TOKENS:TRAIN_TOKENS + VAL_TOKENS]
 
     if not DEBUG:
         deb = None 
@@ -45,7 +61,8 @@ def train():
     print("Building model...")
 
     model = Decoder(
-        corpus     = [vocab_stream],
+        n_vocab    = tokenizer.n_vocab,
+        corpus     = [],
         n_heads    = N_HEADS,
         num_layers = NUM_LAYERS,
         embd_dim   = EMBD_DIM,
@@ -58,8 +75,8 @@ def train():
         model = load_model(f"{CHECKPOINT_DIR}/{CHECKPOINT_NAME}", model)
         print(f"Model checkpoint loaded from {CHECKPOINT_DIR}/{CHECKPOINT_NAME}")
 
-    train_ids = np.array([model.vocab[w] for w in train_stream])
-    val_ids   = np.array([model.vocab[w] for w in val_stream])
+    # train_ids = np.array([model.vocab[w] for w in train_stream])
+    # val_ids   = np.array([model.vocab[w] for w in val_stream])
 
     X_train, Y_train = create_windows(train_ids, CONTEXT)
     X_val,   Y_val   = create_windows(val_ids,   CONTEXT)
@@ -83,6 +100,7 @@ def train():
     # 4. Epoch loop
     # ------------------------------------------------------------------ #
     for epoch in range(EPOCHS):
+        stp = 0
 
         # Shuffle
         indices = np.random.permutation(len(X_train))
@@ -92,36 +110,12 @@ def train():
         epoch_loss  = 0.0
         num_batches = len(X_train) // BATCH_SIZE
         ep_start = perf_counter()
+
         # ---- Batch loop ----
-        # for _ in range(STEPS):
         for b in range(0, len(X_train), BATCH_SIZE):
+
             if DEBUG :
-                # np.cuda.Stream.null.synchronize() 
                 start = perf_counter()
-
-            # indices = np.random.randint(
-            #     0,
-            #     len(X_train),
-            #     size=BATCH_SIZE
-            # )
-
-            # X_batch = X_train[indices]
-            # Y_batch = Y_train[indices]
-
-            # print(X_batch[0])
-            # print(Y_batch[0])
-            # id_to_word = {v: k for k, v in model.vocab.items()}
-            # output = []
-            # yo = []
-            # for id in X_batch[0]:
-            #     output.append(id_to_word.get(int(id), '<unk>'))
-            # for id in Y_batch[0]:
-            #     yo.append(id_to_word.get(int(id), '<unk>'))
-
-            # print(len(output))
-
-            # print(' '.join(output))
-            # print(' '.join(yo))
 
             X_batch = X_train[b : b + BATCH_SIZE]
             Y_batch = Y_train[b : b + BATCH_SIZE]
@@ -140,13 +134,15 @@ def train():
                 optimizer.update_params(layer)
             optimizer.update_params_embeddings(model)
 
-            # Keep LM head weights tied to embeddings after each update
-            model.lm_head.weights = model.embeddings.T
+            logits = None
+            loss_fn._e = loss_fn.dinputs = None
+            model.release()
 
             epoch_loss += loss
+            stp += 1
 
             if DEBUG : 
-                # np.cuda.Stream.null.synchronize()
+                print(f"Step num : {stp} | Batch loss: {loss}")
                 print(f"Single Batch latency : {perf_counter() - start}\n")
 
         train_loss = (epoch_loss / num_batches).get()
@@ -156,11 +152,15 @@ def train():
             val_loss    = 0.0
             val_batches = 0
 
+            print("Validating Model...")
             for b in range(0, len(X_val), BATCH_SIZE):
                 X_batch  = X_val[b : b + BATCH_SIZE]
                 Y_batch  = Y_val[b : b + BATCH_SIZE]
                 logits   = model.forward(X_batch)
                 val_loss += loss_fn.calculate(logits, Y_batch)
+
+                logits = None
+                loss_fn._e = None   
                 val_batches += 1
 
             mean_val_loss = (val_loss / val_batches).get()
