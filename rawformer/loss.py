@@ -8,7 +8,7 @@ class Loss_CrossCategoricalEntropy:
         return data_loss
 
     def forward(self, y_pred, y_true):
-        y_pred_clipped    = np.clip(y_pred, 1e-7, 1 - 1e-7)
+        y_pred_clipped    = y_pred
         correct_confidences = []
 
         # Case 1: (batch, seq_len, vocab)
@@ -34,12 +34,13 @@ class Loss_CrossCategoricalEntropy:
         else:
             raise ValueError(f"Unexpected y_pred shape: {y_pred.shape}")
 
+        correct_confidences = np.clip(correct_confidences, 1e-7, 1 - 1e-7)   # clip only the gathered values
         negative_log_likelihoods = -np.log(correct_confidences + 1e-10)
         return negative_log_likelihoods
 
     def backward(self, y_pred, y_true):
         B, T, V = y_pred.shape
-        self.dinputs = y_pred.astype(np.float32).copy()
+        self.dinputs = y_pred
 
         # Combined softmax + cross-entropy gradient: y_pred - one_hot(y_true)
         self.dinputs[

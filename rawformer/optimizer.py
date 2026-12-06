@@ -7,7 +7,21 @@ class Optimizer_SGD:
 
     def update_params(self, layer):
         layer.weights -= self.learning_rate * layer.dweights
-        layer.biases  -= self.learning_rate * layer.dbiases
+        # layer.biases  -= self.learning_rate * layer.dbiases
+
+_adam = np.ElementwiseKernel(
+    'G g, float32 lr, float32 b1, float32 b2, float32 eps, float32 c1, float32 c2',
+    'W w, float32 m, float32 v',
+    '''
+    float gf = (float)g;
+    float mn = b1 * m + (1.0f - b1) * gf;
+    float vn = b2 * v + (1.0f - b2) * gf * gf;
+    m = mn;
+    v = vn;
+    w = (W)((float)w - lr * (mn / c1) / (sqrtf(vn / c2) + eps));
+    ''',
+    'adam_update')
+
 
 # Primary optimizer
 class OptimizerAdam:
@@ -29,69 +43,42 @@ class OptimizerAdam:
         else:
             self.learning_rate = self.peak_lr
 
+        self.c1 = 1 - self.beta1 ** self.t
+        self.c2 = 1 - self.beta2 ** self.t
+
+    def _step(self, w, g, m, v):
+        _adam(g, self.learning_rate, self.beta1, self.beta2, self.epsilon,
+              self.c1, self.c2, w, m, v)    
+
     def update_params(self, layer):
 
         # ---- Dense layers ----
         if hasattr(layer, 'weights'):
             if not hasattr(layer, 'm_w'):
-                layer.m_w = np.zeros_like(layer.weights)
-                layer.v_w = np.zeros_like(layer.weights)
-                layer.m_b = np.zeros_like(layer.biases)
-                layer.v_b = np.zeros_like(layer.biases)
+                layer.m_w = np.zeros_like(layer.weights, dtype=np.float32)
+                layer.v_w = np.zeros_like(layer.weights, dtype=np.float32)
 
             # Optional gradient clipping (uncomment if gradients explode)
             # np.clip(layer.dweights, -1.0, 1.0, out=layer.dweights)
             # np.clip(layer.dbiases,  -1.0, 1.0, out=layer.dbiases)
 
-            layer.m_w = self.beta1 * layer.m_w + (1 - self.beta1) * layer.dweights
-            layer.v_w = self.beta2 * layer.v_w + (1 - self.beta2) * (layer.dweights ** 2)
-            layer.m_b = self.beta1 * layer.m_b + (1 - self.beta1) * layer.dbiases
-            layer.v_b = self.beta2 * layer.v_b + (1 - self.beta2) * (layer.dbiases ** 2)
-
-            m_w_hat = layer.m_w / (1 - self.beta1 ** self.t)
-            v_w_hat = layer.v_w / (1 - self.beta2 ** self.t)
-            m_b_hat = layer.m_b / (1 - self.beta1 ** self.t)
-            v_b_hat = layer.v_b / (1 - self.beta2 ** self.t)
-
-            layer.weights -= self.learning_rate * m_w_hat / (np.sqrt(v_w_hat) + self.epsilon)
-            layer.biases  -= self.learning_rate * m_b_hat / (np.sqrt(v_b_hat) + self.epsilon)
+            self._step(layer.weights, layer.dweights, layer.m_w, layer.v_w)
 
         # ---- LayerNorm ----
         if hasattr(layer, 'gamma'):
             if not hasattr(layer, 'm_g'):
-                layer.m_g    = np.zeros_like(layer.gamma)
-                layer.v_g    = np.zeros_like(layer.gamma)
-                layer.m_beta = np.zeros_like(layer.beta)
-                layer.v_beta = np.zeros_like(layer.beta)
+                layer.m_g    = np.zeros_like(layer.gamma, dtype=np.float32)
+                layer.v_g    = np.zeros_like(layer.gamma, dtype=np.float32)
+                layer.m_beta = np.zeros_like(layer.beta, dtype=np.float32)
+                layer.v_beta = np.zeros_like(layer.beta, dtype=np.float32)
 
-            layer.m_g    = self.beta1 * layer.m_g    + (1 - self.beta1) * layer.dgamma
-            layer.v_g    = self.beta2 * layer.v_g    + (1 - self.beta2) * (layer.dgamma ** 2)
-            layer.m_beta = self.beta1 * layer.m_beta + (1 - self.beta1) * layer.dbeta
-            layer.v_beta = self.beta2 * layer.v_beta + (1 - self.beta2) * (layer.dbeta ** 2)
-
-            m_g_hat    = layer.m_g    / (1 - self.beta1 ** self.t)
-            v_g_hat    = layer.v_g    / (1 - self.beta2 ** self.t)
-            m_beta_hat = layer.m_beta / (1 - self.beta1 ** self.t)
-            v_beta_hat = layer.v_beta / (1 - self.beta2 ** self.t)
-
-            layer.gamma -= self.learning_rate * m_g_hat    / (np.sqrt(v_g_hat)    + self.epsilon)
-            layer.beta  -= self.learning_rate * m_beta_hat / (np.sqrt(v_beta_hat) + self.epsilon)
+            self._step(layer.gamma, layer.dgamma, layer.m_g,    layer.v_g)
+            self._step(layer.beta,  layer.dbeta,  layer.m_beta, layer.v_beta)
 
     def update_params_embeddings(self, model):
         if not hasattr(model, 'embedding_momentums'):
-            model.embedding_momentums = np.zeros_like(model.embeddings)
-            model.embedding_cache     = np.zeros_like(model.embeddings)
+            model.embedding_momentums = np.zeros(model.embeddings.shape, dtype=np.float32)
+            model.embedding_cache     = np.zeros(model.embeddings.shape, dtype=np.float32)
 
-        model.embedding_momentums = (
-            self.beta1 * model.embedding_momentums +
-            (1 - self.beta1) * model.dembeddings
-        )
-        model.embedding_cache = (
-            self.beta2 * model.embedding_cache +
-            (1 - self.beta2) * (model.dembeddings ** 2)
-        )
-
-        m_hat = model.embedding_momentums / (1 - self.beta1 ** self.t)
-        v_hat = model.embedding_cache     / (1 - self.beta2 ** self.t)
-
-        model.embeddings -= self.learning_rate * m_hat / (np.sqrt(v_hat) + self.epsilon)
+        self._step(model.embeddings, model.dembeddings,
+                   model.embedding_momentums, model.embedding_cache)

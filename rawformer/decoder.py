@@ -1,4 +1,5 @@
 import cupy as np
+
 import cupyx
 from math import sqrt
 from time import perf_counter
@@ -133,6 +134,19 @@ class Decoder:
         # lm_head excluded: weight-tied to embeddings, updated via embedding optimizer
         return layers
 
+    _TRANSIENT = {"inputs", "output", "dinputs", "dweights", "dbiases", "x", "x_hat",
+                  "mean", "var", "inv_std", "dgamma", "dbeta", "Q", "K", "V", "attn_weights"}
+
+    def release(self):
+        objs = [self, self.final_norm, self.final_act]
+        for b in self.blocks:
+            objs += [b, b.norm1, b.norm2, b.attn, b.attn.qkv_layer,
+                     b.ffn, b.ffn.fc1, b.ffn.act, b.ffn.fc2]
+        for o in objs:
+            for k in list(vars(o)):
+                if k in self._TRANSIENT and isinstance(getattr(o, k), np.ndarray):
+                    setattr(o, k, None)
+
     # ------------------------------------------------------------------
     # Forward pass
     # ------------------------------------------------------------------
@@ -143,7 +157,7 @@ class Decoder:
             self.start = perf_counter()
 
         self.last_input_ids = input_ids           # save for backward
-
+    
         x = self.embeddings[input_ids]            # (B, T, D)
         x = x + self.position_encodings[:, :x.shape[1], :]
 
@@ -195,7 +209,7 @@ class Decoder:
         # Scatter embedding gradients (GPU-native scatter_add)
         flat_ids   = self.last_input_ids.reshape(-1)       # (B*T,)
         flat_grads = dvalues.reshape(-1, self.embd_dim)    # (B*T, D)
-        cupyx.scatter_add(self.dembeddings, flat_ids, flat_grads)
+        cupyx.scatter_add(self.dembeddings.astype(np.float32, copy=False), flat_ids, flat_grads)
 
         if self.debug : 
             np.cuda.Stream.null.synchronize()

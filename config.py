@@ -3,7 +3,7 @@
 # All hyperparameters live here. Edit this file before running train.py.
 # =============================================================================
 
-import ml_dtypes
+import cupy as np
 
 # ---- Data ----
 TRAIN_PATH = 'data/ptbdataset/ptb.train.txt'
@@ -32,14 +32,18 @@ VAL_EVERY  = 1        # validate every N Epochs
 PATIENCE   = 5        # stop after this many val checks with no improvement
 
 # ---- Define Data-type ---- 
-DTYPE = ml_dtypes.bfloat16    # Used for faster lower precision training instead of np.float32/np.float64
+DTYPE = np.float32    # Used for experimentation with different precision float-points: 
+                      # currently affects Layer_Dense (layers.py) & embedding matrix (decoder.py) only
 
 # ---- Checkpointing ----
-CHECKPOINT_DIR  = 'checkpoints'
-CHECKPOINT_NAME = 'flagship_rawformer.pkl'
+CHECKPOINT_DIR  = 'checkpoints'                       # Saved Path of the checkpoint model
+CHECKPOINT_NAME = 'best_rawformer.pkl'  # Name of the checkpoint model
 CHECKPOINT_FLAG = False        # Keep True if you want to continue training from latest model checkpoint
 
-DEBUG = False
+SAVE_CHECKPOINT_DIR = 'checkpoints'   # any new model will be saved at this path
+SAVE_CHECKPOINT_NAME = 'flagship_rawformer.pkl'   # any new model will be saved with this name
+
+DEBUG = True
 DEBUG_OPTIONS = {
     "attn" : False,
     "ffn" : False,
