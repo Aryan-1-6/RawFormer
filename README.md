@@ -36,43 +36,43 @@ Purpose of this repo is for anyone with a keen interest in LLM fundamentals and 
 ## 🧠 The Architecture
 
 ```
-                                      Input Token IDs  (B, T)
-                                             │
-                                             ▼
-                                       ┌─────────────────────────────────────────────┐
-                                       │          Token Embeddings  (B, T, D)         │
-                                       │       + Sinusoidal Positional Encoding       │
-                                       └─────────────────────┬───────────────────────┘
-                                                             │
-                                                ┌────────────▼────────────┐
-                                                │                         │  × N layers
-                                                │     DecoderBlock        │
-                                                │                         │
-                                                │  ┌─────────────────┐    │
-                                                │  │  LayerNorm      │    │
-                                                │  │  ↓              │    │
-                                                │  │  QKV Attention  │    │  ← Fused matmul
-                                                │  │  (causal mask)  │    │
-                                                │  │  ↓              │    │
-                                                │  │  + Residual     │    │  ← Pre-LN style
-                                                │  └─────────────────┘    │
-                                                │  ┌─────────────────┐    │
-                                                │  │  LayerNorm      │    │
-                                                │  │  ↓              │    │
-                                                │  │  FFN (4x dim)   │    │
-                                                │  │  ↓              │    │
-                                                │  │  + Residual     │    │
-                                                │  └─────────────────┘    │
-                                                └────────────┬────────────┘
-                                                             │
-                                                     Final LayerNorm
-                                                             │
-                                                          LM Head
-                                                     (weight-tied ↕)
-                                                             │
-                                                         Softmax
-                                                             │
-                                                   Token Probabilities  (B, T, V)
+                                    Input Token IDs  (B, T)
+                                           │
+                                           ▼
+                                     ┌─────────────────────────────────────────────┐
+                                     │          Token Embeddings  (B, T, D)         │
+                                     │       + Sinusoidal Positional Encoding       │
+                                     └─────────────────────┬───────────────────────┘
+                                                           │
+                                              ┌────────────▼────────────┐
+                                              │                         │  × N layers
+                                              │     DecoderBlock        │
+                                              │                         │
+                                              │  ┌─────────────────┐    │
+                                              │  │  LayerNorm      │    │
+                                              │  │  ↓              │    │
+                                              │  │  QKV Attention  │    │  ← Fused matmul
+                                              │  │  (causal mask)  │    │
+                                              │  │  ↓              │    │
+                                              │  │  + Residual     │    │  ← Pre-LN style
+                                              │  └─────────────────┘    │
+                                              │  ┌─────────────────┐    │
+                                              │  │  LayerNorm      │    │
+                                              │  │  ↓              │    │
+                                              │  │  FFN (4x dim)   │    │
+                                              │  │  ↓              │    │
+                                              │  │  + Residual     │    │
+                                              │  └─────────────────┘    │
+                                              └────────────┬────────────┘
+                                                           │
+                                                   Final LayerNorm
+                                                           │
+                                                        LM Head
+                                                   (weight-tied ↕)
+                                                           │
+                                                       Softmax
+                                                           │
+                                                 Token Probabilities  (B, T, V)
 ```
 
 ---
