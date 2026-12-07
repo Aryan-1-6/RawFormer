@@ -9,7 +9,7 @@
                 ╚═╝  ╚═╝╚═╝  ╚═╝ ╚══╝╚══╝ ╚═╝      ╚═════╝ ╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚═╝  ╚═╝
 ```
 
-### *No PyTorch. No autograd. No shortcuts. Just raw GPU math.*
+### *Building GPT-style Transformers from scratch*
 
 [![Python](https://img.shields.io/badge/Python-3.10+-blue?style=flat-square&logo=python)](https://python.org)
 [![CuPy](https://img.shields.io/badge/CuPy-GPU--native-green?style=flat-square)](https://cupy.dev)
@@ -19,68 +19,67 @@
 
 ---
 
-> **"To understand transformers at the deepest level possible — throw away every framework and build on concepts directly."**
+> **"Throw away every framework and build on concepts directly."**
 
-RawFormer is a fully working **decoder-only transformer** trained on GPU, with zero dependency on PyTorch, TensorFlow, or any autograd engine. Every weight update, every backward pass, every kernel call — written from scratch in CuPy.
+RawFormer is a fully working **decoder-only transformer** trained on GPU, with zero dependency on PyTorch, TensorFlow, or any DL framework. Every weight update, every backward pass, every kernel call is accessible & written in CuPy.
 
-This is a fully functional implementation trained on real data (Penn Treebank),
-achieving meaningful perplexity while keeping every computation transparent.
+This is an educational repository made for exploratory and learning purposes.
 
 ---
 
 ## 🔬 Purpose
 
-Purpose of this repo is for anyone with a keen interest in LLM fundamentals and wants to understand and most importantly experiment with free hands on high-scale Transformer models. This project gives you full control — down to the lowest-level math — to explore, modify, and extend the model.
+Purpose of this repo is for anyone with a keen interest in LLM fundamentals and wants to understand and experiment on high-scale Transformer models. This project gives you full control: down to the lowest-level math, to explore, modify, and extend the model.
 
 ---
 
 ## 🧠 The Architecture
 
 ```
-Input Token IDs  (B, T)
-       │
-       ▼
- ┌─────────────────────────────────────────────┐
- │          Token Embeddings  (B, T, D)         │
- │       + Sinusoidal Positional Encoding       │
- └─────────────────────┬───────────────────────┘
-                       │
-          ┌────────────▼────────────┐
-          │                         │  × N layers
-          │     DecoderBlock        │
-          │                         │
-          │  ┌─────────────────┐    │
-          │  │  LayerNorm      │    │
-          │  │  ↓              │    │
-          │  │  QKV Attention  │    │  ← Fused matmul
-          │  │  (causal mask)  │    │
-          │  │  ↓              │    │
-          │  │  + Residual     │    │  ← Pre-LN style
-          │  └─────────────────┘    │
-          │  ┌─────────────────┐    │
-          │  │  LayerNorm      │    │
-          │  │  ↓              │    │
-          │  │  FFN (4x dim)   │    │
-          │  │  ↓              │    │
-          │  │  + Residual     │    │
-          │  └─────────────────┘    │
-          └────────────┬────────────┘
-                       │
-               Final LayerNorm
-                       │
-                    LM Head
-               (weight-tied ↕)
-                       │
-                   Softmax
-                       │
-             Token Probabilities  (B, T, V)
+                                      Input Token IDs  (B, T)
+                                             │
+                                             ▼
+                                       ┌─────────────────────────────────────────────┐
+                                       │          Token Embeddings  (B, T, D)         │
+                                       │       + Sinusoidal Positional Encoding       │
+                                       └─────────────────────┬───────────────────────┘
+                                                             │
+                                                ┌────────────▼────────────┐
+                                                │                         │  × N layers
+                                                │     DecoderBlock        │
+                                                │                         │
+                                                │  ┌─────────────────┐    │
+                                                │  │  LayerNorm      │    │
+                                                │  │  ↓              │    │
+                                                │  │  QKV Attention  │    │  ← Fused matmul
+                                                │  │  (causal mask)  │    │
+                                                │  │  ↓              │    │
+                                                │  │  + Residual     │    │  ← Pre-LN style
+                                                │  └─────────────────┘    │
+                                                │  ┌─────────────────┐    │
+                                                │  │  LayerNorm      │    │
+                                                │  │  ↓              │    │
+                                                │  │  FFN (4x dim)   │    │
+                                                │  │  ↓              │    │
+                                                │  │  + Residual     │    │
+                                                │  └─────────────────┘    │
+                                                └────────────┬────────────┘
+                                                             │
+                                                     Final LayerNorm
+                                                             │
+                                                          LM Head
+                                                     (weight-tied ↕)
+                                                             │
+                                                         Softmax
+                                                             │
+                                                   Token Probabilities  (B, T, V)
 ```
 
 ---
 
 ## ✍️ Debug gradient flow
 
-Getting to debug gradients open up many architectural issues and might foster model development at scale. This is what the attention backward pass looks like as an example (approx.):
+Getting to debug gradients open up many architectural issues and might foster model development at scale. This is what the attention backward pass looks like as an example:
 
 ```python
 def backward(self, dvalues):
@@ -126,7 +125,6 @@ def backward(self, dvalues):
 
     return self.qkv_layer.dinputs                                    # (B, T, D)
 ```
-No abstractions. Just math.
 
 ---
 
@@ -154,7 +152,7 @@ RawFormer/
 ├── evaluate.py                 # 📊  Test perplexity
 ├── generate.py                 # 💬  Autoregressive text generation
 ├── checkpoint.py               # 💾  Save / load weights (.pkl)
-├── requirements.txt
+├── pytorch_std.py              #      Baseline comparison: Custom Transformer implementation
 └── .gitignore
 ```
 
@@ -165,10 +163,12 @@ RawFormer/
 ### 1. Install
 ```bash
 pip install cupy-cuda12x nltk gensim scikit-learn
+pip install tiktoken
 python -c "import nltk; nltk.download('punkt_tab')"
-pip install ml-dtypes
 ```
 > Change `cupy-cuda12x` to match your CUDA version: `cupy-cuda11x`, `cupy-cuda117`, etc.
+>
+> 'nltk' is no more required in current implementation, you can explore it's word_tokenise function if desired.
 
 ### 2. Dataset
 Download the Penn Treebank and place files here:
@@ -180,7 +180,7 @@ ptbdataset/
 ```
 
 ### 3. Configure
-Open `config.py` and set your model size and training config.
+Open `config.py` and set your model size and training config. Check the "Recommended Config" section to see the preferred settings.
 
 ### 4. Train
 ```bash
@@ -217,17 +217,8 @@ EPOCHS       = 10
 BATCH_SIZE   = 64
 LEARNING_RATE = 0.0003
 WARMUP_STEPS  = 200    # linear LR warmup steps
-DTYPE = ml_dtypes.bfloat16 # Used for faster lower precision training instead of np.float32/np.float64
+DTYPE = np.float32     # Used for faster lower precision training instead of np.float32/np.float64
 ```
-
-<!-- ### Expected Training Curve
-
-```
-Epoch   1  │████░░░░░░░░░░░░░░░░│  val ppl ~8000   (random ≈ vocab size)
-Epoch  10  │████████░░░░░░░░░░░░│  val ppl ~600
-Epoch  30  │████████████████░░░░│  val ppl ~300
-Epoch  50  │████████████████████│  val ppl ~150-200
-``` -->
 
 ---
 
@@ -252,7 +243,7 @@ Fewer parameters, better generalization, standard in modern LMs.
 ```python
 cupyx.scatter_add(self.dembeddings, flat_ids, flat_grads)
 ```
-Avoids slow unbuffered `np.add.at` — stays entirely on GPU.
+Avoids slow unbuffered `np.add.at`, stays entirely on GPU.
 
 **Adam with Linear Warmup**
 LR ramps from 0 → peak over the first N steps, then stays constant.
@@ -264,13 +255,10 @@ Prevents early large gradient updates from corrupting random initialization.
 
 ```
 cupy       — GPU array library (drop-in NumPy for CUDA)
-nltk       — tokenization
-gensim     — optional Word2Vec embedding init
-sklearn    — metrics utilities
+tiktoken   — tokenization & vocabulary
+gensim     — optional Word2Vec embeddings
+sklearn    — metrics utilities (perplexity)
 ```
-
-No PyTorch. No TensorFlow. No JAX.
-
 ---
 
 ## 🗺️ Roadmap
@@ -278,8 +266,8 @@ No PyTorch. No TensorFlow. No JAX.
 - [✅] Multi-head attention
 - [ ] Top-k / nucleus sampling in generation
 - [ ] Gradient norm clipping
-- [ ] BPE tokenizer support
-- [✅] Mixed precision / lower precision (bfloat16 instead of float32/float64)
+- [✅] BPE tokenizer support
+- [ ] Mixed precision / lower precision (bfloat16 instead of float32/float64)
 - [ ] Learning rate decay schedule
 - [ ] Multi-GPU training (data parallelism)
 
@@ -291,10 +279,9 @@ Any type of contribution or suggestion is welcomed.
 
 ---
 
-<!-- ## 📄 License
+## 📄 License
 
-None — use it, fork it, learn from it. -->
-
+MIT License
 
 <div align="center">
 
