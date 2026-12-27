@@ -287,6 +287,7 @@ sklearn    — metrics utilities (perplexity)
 - [✅] Custom PyTorch implementation
 - [ ] Comparative analysis between RawFormer & PyTorch performance
 - [✅] Multi-head attention
+- [ ] Implement RoPE: Rotary Position Embeddings
 - [ ] KV Cache implementation for model inference
 - [ ] Top-k / nucleus sampling in generation
 - [ ] Gradient norm clipping
