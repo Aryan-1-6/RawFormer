@@ -224,32 +224,53 @@ DTYPE = np.float32     # Used for faster lower precision training instead of np.
 
 ## 🔧 Learning Highlights
 
-**Fused QKV Projection**
+**1. Fused QKV Projection:**
 Instead of 3 separate matmuls for Q, K, V — one single projection then split.
 Fewer GPU kernel launches = faster training.
 
-**Pre-LN Residual Connections (GPT-2 style)**
+**2. Pre-LN Residual Connections (GPT-2 style):**
 ```
 x = x + Attention(LayerNorm(x))   ← norm before, not after
 x = x + FFN(LayerNorm(x))
 ```
 Focused on stabilizing training
 
-**Weight Tying**
+**3. Weight Tying:**
 The LM head shares weights with the token embedding matrix.
 Fewer parameters, better generalization, standard in modern LMs.
 
-**GPU-native Embedding Gradients**
+**4. GPU-native Embedding Gradients:**
 ```python
 cupyx.scatter_add(self.dembeddings, flat_ids, flat_grads)
 ```
 Avoids slow unbuffered `np.add.at`, stays entirely on GPU.
 
-**Adam with Linear Warmup**
+**5. Adam with Linear Warmup:**
 LR ramps from 0 → peak over the first N steps, then stays constant.
 Prevents early large gradient updates from corrupting random initialization.
 
+**6. Adam Update:**
+Unifying multiple Kernel launches in ADAM; configured to avoid invoking multiple kernel calls: refer to PR https://github.com/Aryan-1-6/RawFormer/pull/6 for details
+
+**7. Hidden datatype escalations in Attention:**
+Transient matrices inside each attention module escalated from float32 to float64 due to inconsistent configuration of floating-point operations: Refer to PR https://github.com/Aryan-1-6/RawFormer/pull/4 for details.
+
+**8. Tracking GPU VRAM spillage using memtrace:**
+Resolved a ~1.4s/batch latency in model training by using memtrace to profile memory usage, leading to isolating sub-optimal implementations of activation functions and removal of redundant transient matrices: Refer to PR https://github.com/Aryan-1-6/RawFormer/pull/6 for details.
+
+**NOTE:** Memtrace logs and debugging statements have not yet been made available in the repository; future commits will focus on them. Additionally, a separate document will be released with a detailed explanation of the process along with code files. 
+
 ---
+
+## ⚠️ Limitations
+
+RawFormer is an educational and experimental implementation designed to study inner workings of decoder-only Transformer training. While it supports end-to-end GPU training and inference, it currently has the following limitations:
+
+- **Model Scale:** Currently designed for relatively small Transformer configurations and datasets. It has not been optimized or validated for large-scale language model training.
+- **GPU Memory & Performance:** GPU memory consumption and computational efficiency are constrained by the current implementation. It does not yet incorporate advanced optimizations like FlashAttention or custom CUDA kernels.
+- **Training Capabilities:** Primarily supports simple and fast conventional next-token prediction and autoregressive training. Advanced capabilities such as distributed training, mixed-precision optimization, and large-scale training orchestration are not yet implemented.
+- **Framework Compatibility:** RawFormer is intentionally implemented using CuPy rather than a deep learning framework. Consequently, it does not directly benefit from the ecosystem of pretrained models, automatic differentiation (Autograd), and optimized training utilities available in PyTorch or TensorFlow.
+- **PyTorch comparison:** Performance benchmarking against an equivalent PyTorch implementation is still in progress. Current measurements do not yet demonstrate performance parity with PyTorch implementations.
 
 ## 📦 Dependencies
 
@@ -263,10 +284,13 @@ sklearn    — metrics utilities (perplexity)
 
 ## 🗺️ Roadmap
 
+- [✅] Custom PyTorch implementation
+- [ ] Comparative analysis between RawFormer & PyTorch performance
 - [✅] Multi-head attention
+- [ ] KV Cache implementation for model inference
 - [ ] Top-k / nucleus sampling in generation
 - [ ] Gradient norm clipping
-- [✅] BPE tokenizer support
+- [✅] BPE tokenizer support (Tiktoken)
 - [ ] Mixed precision / lower precision (bfloat16 instead of float32/float64)
 - [ ] Learning rate decay schedule
 - [ ] Multi-GPU training (data parallelism)
