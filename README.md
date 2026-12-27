@@ -21,7 +21,7 @@
 
 > **"Throw away every framework and build on concepts directly."**
 
-RawFormer is a fully working **decoder-only transformer** trained on GPU, with zero dependency on PyTorch, TensorFlow, or any DL framework. Every weight update, every backward pass, every kernel call is accessible & written in CuPy.
+RawFormer is a fully working **decoder-only transformer** trained on GPU, with zero dependency on PyTorch, TensorFlow, or any DL framework. You can access each backward pass, gradient update, optimizer step, etc. inside the codebase written in CuPy and experiment with low-level details of transformer decoders.
 
 This is an educational repository made for exploratory and learning purposes.
 
@@ -29,7 +29,7 @@ This is an educational repository made for exploratory and learning purposes.
 
 ## 🔬 Purpose
 
-Purpose of this repo is for anyone with a keen interest in LLM fundamentals and wants to understand and experiment on high-scale Transformer models. This project gives you full control: down to the lowest-level math, to explore, modify, and extend the model.
+Purpose of this repo is for anyone with a keen interest in LLM fundamentals who wants to experiment on high-scale Transformer models. This project gives you full control: down to the lowest-level math, to debug, modify, and extend the model.
 
 ---
 
